@@ -138,3 +138,26 @@ end
     @test maximum(abs.(s .- df.(x))) < 1e-10
     @test maximum(abs.(I .- (F.(x) .- F(x[1])))) < 1e-9
 end
+
+@testset "SEOBNRv5PHM plunge: an unresolved last step is dropped (GW190814-like, q ~ 7.3)" begin
+    # GravitationalWaveBayes GW190814 walker (physical rows m1, m2 = 21.98, 3.00 Msun, small spins; f_start 13.33 Hz,
+    # spins and phase at 80 Hz): the last RK4 step went from Omega 0.20 to 5.7 (dr/dt -0.017 -> +12) and was kept as the
+    # stop-5 node; the cubic Hermite of r then reached -0.29 inside the last interval (13 M after t_attach), where the
+    # fast-samples node table's NQC factor r^(-3/2) threw. Now the step is dropped (stop 2), the waveform unchanged.
+    m1, m2 = 21.981993904494264, 2.9970527194333934
+    M = m1 + m2; Ms = M * _PHMG.GMsun_over_c3
+    c1 = SVector(-0.03514162149695728, -0.013986763505961097, -0.01715731496711835)
+    c2 = SVector(-0.13636636263599797, 0.14175288714311401, 0.16346801796099114)
+    om_ref = pi * 80.0 * Ms; om_s = pi * (40 / 3) * Ms
+    d = _PHMG.seobnrv5phm_dynamics(m1 / M, m2 / M, c1, c2, om_ref, om_s)
+    n = d.n
+    @test d.stop == 2
+    @test all(d.dphi[i] <= _PHMG._SEOBV5PHM_OM_JUMP * d.dphi[i-1] for i in d.npa+1:n)
+    @test minimum(_PHMG._seobv5phm_dyn_at(d, d.t[i] + k * (d.t[i+1] - d.t[i]) / 3)[1] for i in 1:n-1 for k in 0:2) > 1.4
+    S = _PHMG._seobv5phm_build(m1 / M, m2 / M, c1, c2, om_ref, om_s)
+    @test S.t_a < S.dyn.t[S.dyn.n]
+    # the inspiral model at every node third up to the end (as GravitationalWaveBayes' fast-samples node table)
+    h = [_PHMG._seobv5phm_hpc_insp(S, S.dyn.t[i] + k * (S.dyn.t[i+1] - S.dyn.t[i]) / 3, 1.41, 0.5)
+         for i in 1:S.dyn.n-1 for k in 0:2]
+    @test all(isfinite, h)
+end
