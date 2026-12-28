@@ -65,6 +65,9 @@ const _SEOBV5PHM_NRK = 1024          # ODE steps (fixed trip count)
 # device dynamics and its reverse)
 const _SEOBV5PHM_C_OM = 0.3
 const _SEOBV5PHM_C_R = 0.01
+# A plunge step whose end state has Omega above this factor times the previous node's is unresolved (see
+# `_seobv5phm_plunge!`): resolved steps change Omega by <= 3.5% (1500 prior draws, GW190814-like masses).
+const _SEOBV5PHM_OM_JUMP = 1.5
 
 # ---------------------------------------------------------------------------------------------------
 # Per-binary constants and the spins at an orbital frequency
@@ -541,6 +544,16 @@ end
     pa_success, npa, r_final = _seobv5phm_pa_grid(b, s0, r0)
     return r0, pphi0, pr0, pa_success, min(npa, NPA), r_final
 end
+# Physical spins at a point of the PN table (finite, |chi| <= 1): false when the PN spin evolution diverged -- e.g. the
+# spins referenced at M omega_ref ~ 0.32 (f_ref 20 Hz at a total mass ~ 1040 Msun, far past merger) and carried down to
+# omega_start at q ~ 0.06 come out with |chi| ~ 10-100. Callers treat such a point as outside the model (GravitationalWaveBayes:
+# the device likelihood's dead zone) instead of letting the Kerr-ISCO fit throw.
+@inline function _seobv5phm_spins_ok(s)
+    tol = 1 + 1e-6
+    c1, c2 = sum(abs2, s.c1), sum(abs2, s.c2)
+    return isfinite(c1) & isfinite(c2) & isfinite(s.chi1LN) & isfinite(s.chi2LN) & (c1 <= tol * tol) & (c2 <= tol * tol) &
+        (abs(s.chi1LN) <= tol) & (abs(s.chi2LN) <= tol)
+end
 # (r0, pphi0, pr0, r_final) of the above from the converged initial conditions (held constant): one more Newton step
 # in (r, pphi) and one in pr (slope by central differences), which leave them unchanged and carry the
 # implicit-function derivatives -- for a device reverse without the solver loops on its tape.
@@ -587,6 +600,16 @@ function _seobv5phm_plunge!(B, b, n0, om0, NRK, c_om, c_r)
         # a non-finite rate at the new state (outside the Hamiltonian's domain): drop the step and stop, as pyseobnr
         # (`integrate_ode_prec`: a NaN omega removes the last point)
         if !(isfinite(a) & isfinite(om) & isfinite(c) & isfinite(d) & isfinite(oc))
+            stop = 2
+            break
+        end
+        # an unresolved step into the same region with finite rates (the step rule's C_R r / |dr/dt| bound grows as
+        # dr/dt -> 0, and p_r* runs away within the step): drop it and stop as on a non-finite state. pyseobnr's
+        # error-controlled integrator never takes such a step; kept, its node (e.g. Omega 0.20 -> 5.7, dr/dt -0.017 ->
+        # +12 at m1 = 21.98, m2 = 3.00, f_start 13.3 Hz) made the cubic Hermite of r negative inside the last interval,
+        # and the NQC factor r^(-3/2) there threw a DomainError (GravitationalWaveBayes' fast-samples node table, which
+        # reads every node interval up to the end, 2026-12-12).
+        if om > _SEOBV5PHM_OM_JUMP * om_prev
             stop = 2
             break
         end

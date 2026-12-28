@@ -90,6 +90,8 @@ spin `aeff`, an intermediate quantity in the fit, not a real horizon) and by
 """
 @inline function _seobv5_calc_isco_radius(a)
     a = min(a, 1.0)
+    # a < -1 (unphysical input): NaN, as numpy's fractional power in `calc_isco_radius`, instead of Julia's DomainError
+    a < -1 && return oftype(a, NaN)
     z1 = 1.0 + (1.0 - a^2)^(1.0 / 3.0) * ((1.0 + a)^(1.0 / 3.0) + (1.0 - a)^(1.0 / 3.0))
     z2 = sqrt(3.0 * a^2 + z1^2)
     return 3.0 + z2 - sign(a) * sqrt((3.0 - z1) * (3.0 + z1 + 2.0 * z2))

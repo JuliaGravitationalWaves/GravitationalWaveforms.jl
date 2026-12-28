@@ -70,6 +70,12 @@ end
     @test isapprox(L_isco, 2.0410944472880925; rtol = 1e-13)
 end
 
+@testset "Kerr ISCO radius: a < -1 gives NaN (numpy), not a DomainError" begin
+    @test isnan(GravitationalWaveforms._seobv5_calc_isco_radius(-13.0))
+    @test isapprox(GravitationalWaveforms._seobv5_calc_isco_radius(-1.0), 9.0; rtol = 1e-12)
+    @test isapprox(GravitationalWaveforms._seobv5_calc_isco_radius(0.0), 6.0; rtol = 1e-12)
+end
+
 @testset "_seobv5_findiff_derivative9/_seobv5_cumulative_integral7 vs real pyseobnr" begin
     # Decreasing grid (mirroring the PA radial grid's own r0 -> r_final direction), y = sin(r) +
     # 0.1*r^2, compared directly against pyseobnr's own fin_diff_derivative/cumulative_integral.
